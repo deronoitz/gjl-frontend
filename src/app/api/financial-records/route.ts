@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseService } from '@/lib/supabase';
+import { withUserContext, extractUserContext } from '@/lib/activity-logger';
 import { z } from 'zod';
 import { getAuthenticatedUser, canAccessFinancialRecords, canModifyFinancialRecords } from '@/lib/auth-helpers';
 
@@ -226,27 +227,35 @@ export async function POST(request: NextRequest) {
     // Validate input
     const validatedData = createFinancialRecordSchema.parse(body);
     
-    const { data: record, error } = await supabaseService
-      .from('financial_records')
-      .insert({
-        ...validatedData,
-        created_by: user!.id,
-        // Set default status to 'done' for manual input if not specified
-        status: validatedData.status || 'done',
-      })
-      .select(`
-        *,
-        user:users!financial_records_user_uuid_fkey(
-          id,
-          name,
-          house_number
-        ),
-        created_by_user:users!financial_records_created_by_fkey(
-          id,
-          name
-        )
-      `)
-      .single();
+    // Create financial record with activity logging
+    const userContext = extractUserContext(request, user!.id);
+    const { data: record, error } = await withUserContext(
+      supabaseService,
+      userContext,
+      async () => {
+        return await supabaseService
+          .from('financial_records')
+          .insert({
+            ...validatedData,
+            created_by: user!.id,
+            // Set default status to 'done' for manual input if not specified
+            status: validatedData.status || 'done',
+          })
+          .select(`
+            *,
+            user:users!financial_records_user_uuid_fkey(
+              id,
+              name,
+              house_number
+            ),
+            created_by_user:users!financial_records_created_by_fkey(
+              id,
+              name
+            )
+          `)
+          .single();
+      }
+    );
 
     if (error) {
       console.error('Error creating financial record:', error);

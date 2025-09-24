@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { CustomAuth } from '@/lib/custom-auth';
 import { supabaseService } from '@/lib/supabase';
+import { withUserContext, extractUserContext } from '@/lib/activity-logger';
 
 // GET /api/announcements/[id] - Get single announcement
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
@@ -102,23 +103,28 @@ export async function PUT(request: NextRequest, { params }: { params: Promise<{ 
       return NextResponse.json({ error: 'Announcement not found' }, { status: 404 });
     }
 
-    const { data: announcement, error } = await supabaseService
-      .from('announcements')
-      .update({
-        title: title.trim(),
-        content: content.trim(),
-        updated_at: new Date().toISOString()
-      })
-      .eq('id', resolvedParams.id)
-      .select(`
-        id,
-        title,
-        content,
-        created_at,
-        updated_at,
-        author_id
-      `)
-      .single();
+    // Extract user context and wrap database operation
+    const userContext = extractUserContext(request, session.userId);
+    
+    const { data: announcement, error } = await withUserContext(userContext, async () => {
+      return await supabaseService
+        .from('announcements')
+        .update({
+          title: title.trim(),
+          content: content.trim(),
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', resolvedParams.id)
+        .select(`
+          id,
+          title,
+          content,
+          created_at,
+          updated_at,
+          author_id
+        `)
+        .single();
+    });
 
     if (error) {
       console.error('Error updating announcement:', error);
@@ -180,10 +186,15 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
       return NextResponse.json({ error: 'Announcement not found' }, { status: 404 });
     }
 
-    const { error } = await supabaseService
-      .from('announcements')
-      .delete()
-      .eq('id', resolvedParams.id);
+    // Extract user context and wrap database operation
+    const userContext = extractUserContext(request, session.userId);
+    
+    const { error } = await withUserContext(userContext, async () => {
+      return await supabaseService
+        .from('announcements')
+        .delete()
+        .eq('id', resolvedParams.id);
+    });
 
     if (error) {
       console.error('Error deleting announcement:', error);

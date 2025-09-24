@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { CustomAuth } from '@/lib/custom-auth';
 import { supabaseService } from '@/lib/supabase';
+import { withUserContext, extractUserContext } from '@/lib/activity-logger';
 
 interface DatabaseAnnouncement {
   id: string;
@@ -107,22 +108,30 @@ export async function POST(request: NextRequest) {
       }, { status: 400 });
     }
 
-    const { data: announcement, error } = await supabaseService
-      .from('announcements')
-      .insert({
-        title: title.trim(),
-        content: content.trim(),
-        author_id: session.id
-      })
-      .select(`
-        id,
-        title,
-        content,
-        created_at,
-        updated_at,
-        author_id
-      `)
-      .single();
+    // Create announcement with activity logging
+    const userContext = extractUserContext(request, session.id);
+    const { data: announcement, error } = await withUserContext(
+      supabaseService,
+      userContext,
+      async () => {
+        return await supabaseService
+          .from('announcements')
+          .insert({
+            title: title.trim(),
+            content: content.trim(),
+            author_id: session.id
+          })
+          .select(`
+            id,
+            title,
+            content,
+            created_at,
+            updated_at,
+            author_id
+          `)
+          .single();
+      }
+    );
 
     if (error) {
       console.error('Error creating announcement:', error);

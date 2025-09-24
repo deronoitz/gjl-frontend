@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { CustomAuth } from '@/lib/custom-auth';
-import { supabase } from '@/lib/supabase';
+import { supabase, supabaseService } from '@/lib/supabase';
+import { withUserContext, extractUserContext } from '@/lib/activity-logger';
 import bcrypt from 'bcryptjs';
 
 // GET /api/users/[id] - Get single user (admin only)
@@ -126,27 +127,34 @@ export async function PUT(
       updateData.password_hash = await bcrypt.hash(password, 12);
     }
 
-    // Update user
-    const { data: updatedUser, error: updateError } = await supabase
-      .from('users')
-      .update(updateData)
-      .eq('id', resolvedParams.id)
-      .select(`
-        id, 
-        house_number, 
-        name, 
-        phone_number, 
-        position_id,
-        role, 
-        created_at, 
-        updated_at,
-        positions (
-          id,
-          position,
-          order
-        )
-      `)
-      .single();
+    // Update user with activity logging
+    const userContext = extractUserContext(request, session.id);
+    const { data: updatedUser, error: updateError } = await withUserContext(
+      supabaseService,
+      userContext,
+      async () => {
+        return await supabaseService
+          .from('users')
+          .update(updateData)
+          .eq('id', resolvedParams.id)
+          .select(`
+            id, 
+            house_number, 
+            name, 
+            phone_number, 
+            position_id,
+            role, 
+            created_at, 
+            updated_at,
+            positions (
+              id,
+              position,
+              order
+            )
+          `)
+          .single();
+      }
+    );
 
     if (updateError || !updatedUser) {
       console.error('Error updating user:', updateError);
@@ -189,10 +197,18 @@ export async function DELETE(
       );
     }
 
-    const { error } = await supabase
-      .from('users')
-      .delete()
-      .eq('id', resolvedParams.id);
+    // Delete user with activity logging
+    const userContext = extractUserContext(request, session.id);
+    const { error } = await withUserContext(
+      supabaseService,
+      userContext,
+      async () => {
+        return await supabaseService
+          .from('users')
+          .delete()
+          .eq('id', resolvedParams.id);
+      }
+    );
 
     if (error) {
       console.error('Error deleting user:', error);

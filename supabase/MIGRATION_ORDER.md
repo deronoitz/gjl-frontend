@@ -38,6 +38,14 @@ This file provides the correct chronological order for executing migrations in t
 # 7. Advanced Features (Sept 8-13, 2025)
 20250908120004_auto_expire_pending_payments.sql       # Payment expiration
 20250913000001_create_push_subscriptions.sql          # Push notifications
+
+# 8. Activity Logging System (Sept 20, 2025)
+20250920150000_update_activity_logs_system.sql        # Update existing activity_logs with user context
+20250920150001_fix_activity_logs_trigger.sql          # Fix trigger function for different table structures
+20250920150002_fix_operation_type_casting.sql         # Fix operation_type enum casting in activity logs
+20250920150003_fix_user_context_function.sql          # Fix get_current_user_context to prioritize app settings
+20250920150004_fix_set_config_recursion.sql           # Fix infinite recursion in set_config function (optional)
+20250920150005_use_alternative_set_config.sql         # Use app_set_config to avoid permission issues
 ```
 
 ## 🚫 Archived/Redundant Migrations

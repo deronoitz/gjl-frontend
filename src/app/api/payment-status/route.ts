@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseService } from '@/lib/supabase';
+import { withUserContext, extractUserContext } from '@/lib/activity-logger';
 import { CustomAuth } from '@/lib/custom-auth';
 
 // Helper function to get current user from session

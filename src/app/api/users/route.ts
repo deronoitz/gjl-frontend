@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { CustomAuth } from '@/lib/custom-auth';
-import { supabase } from '@/lib/supabase';
+import { supabase, supabaseService } from '@/lib/supabase';
+import { withUserContext, extractUserContext } from '@/lib/activity-logger';
 import bcrypt from 'bcryptjs';
 
 // GET /api/users - Get all users (admin only)
@@ -112,26 +113,33 @@ export async function POST(request: NextRequest) {
       userData.position_id = position_id;
     }
 
-    // Create user in our custom users table
-    const { data: newUser, error: userError } = await supabase
-      .from('users')
-      .insert(userData)
-      .select(`
-        id, 
-        house_number, 
-        role, 
-        name, 
-        phone_number, 
-        position_id,
-        created_at, 
-        updated_at,
-        positions (
-          id,
-          position,
-          order
-        )
-      `)
-      .single();
+    // Create user in our custom users table with activity logging
+    const userContext = extractUserContext(request, session.id);
+    const { data: newUser, error: userError } = await withUserContext(
+      supabaseService,
+      userContext,
+      async () => {
+        return await supabaseService
+          .from('users')
+          .insert(userData)
+          .select(`
+            id, 
+            house_number, 
+            role, 
+            name, 
+            phone_number, 
+            position_id,
+            created_at, 
+            updated_at,
+            positions (
+              id,
+              position,
+              order
+            )
+          `)
+          .single();
+      }
+    );
 
     if (userError || !newUser) {
       console.error('Error creating user:', userError);

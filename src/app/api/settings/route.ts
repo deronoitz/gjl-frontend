@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { CustomAuth } from '@/lib/custom-auth';
 import { supabaseService } from '@/lib/supabase';
+import { withUserContext, extractUserContext } from '@/lib/activity-logger';
 
 // GET /api/settings - Get all settings
 export async function GET(request: NextRequest) {
@@ -60,9 +61,14 @@ export async function PUT(request: NextRequest) {
 
     const body = await request.json();
     const updates = [];
+    const userContext = extractUserContext(request, session.id);
 
-    // Process each setting update
-    for (const [key, value] of Object.entries(body)) {
+    // Process each setting update with activity logging
+    const result = await withUserContext(
+      supabaseService,
+      userContext,
+      async () => {
+        for (const [key, value] of Object.entries(body)) {
       if (key === 'monthly_fee') {
         // Validate monthly fee
         if (!value || typeof value !== 'object' || !('amount' in value) || 
@@ -109,14 +115,18 @@ export async function PUT(request: NextRequest) {
         }, { status: 500 });
       }
 
-      console.log('Successfully upserted setting:', { key, data });
-      updates.push(key);
-    }
+          console.log('Successfully upserted setting:', { key, data });
+          updates.push(key);
+        }
+        
+        return { updates };
+      }
+    );
 
     return NextResponse.json({ 
       success: true, 
-      message: `Successfully updated ${updates.length} setting(s)`,
-      updated: updates
+      message: `Successfully updated ${result.updates.length} setting(s)`,
+      updated: result.updates
     });
 
   } catch (error) {
