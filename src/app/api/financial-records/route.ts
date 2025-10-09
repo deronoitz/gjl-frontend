@@ -12,7 +12,8 @@ const createFinancialRecordSchema = z.object({
   date: z.string().refine((date) => !isNaN(Date.parse(date)), 'Invalid date format'),
   house_block: z.string().optional(),
   user_uuid: z.string().uuid().optional(),
-  proof_url: z.string().url().optional(),
+  proof_url: z.string().url().optional(), // Keep for backward compatibility
+  proof_urls: z.array(z.string().url()).optional(), // New field for multiple URLs
   status: z.enum(['pending', 'done', 'expired']).optional(),
   payment_url: z.string().url().optional(),
 });

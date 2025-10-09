@@ -8,6 +8,7 @@ export interface FinancialRecord {
   description: string | null;
   date: string;
   proof_url: string | null;
+  proof_urls?: string[] | null; // New field for multiple URLs
   house_block: string | null;
   user_uuid: string | null;
   created_by: string;

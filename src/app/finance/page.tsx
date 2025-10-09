@@ -39,7 +39,9 @@ import {
   FileText,
   X,
   Loader2,
-  Download
+  Download,
+  ChevronLeft,
+  ChevronRight
 } from 'lucide-react';
 import { format } from 'date-fns';
 import { id } from 'date-fns/locale';
@@ -122,7 +124,8 @@ export default function FinancePage() {
   
   // UI states
   const [isDialogOpen, setIsDialogOpen] = useState(false);
-  const [viewingProof, setViewingProof] = useState<string | null>(null);
+  const [viewingProofs, setViewingProofs] = useState<string[]>([]);
+  const [currentProofIndex, setCurrentProofIndex] = useState(0);
   const [viewingTransaction, setViewingTransaction] = useState<FinancialRecord | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isExporting, setIsExporting] = useState(false);
@@ -137,8 +140,8 @@ export default function FinancePage() {
     houseBlock: '',
     user_uuid: ''
   });
-  const [proofFile, setProofFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  const [proofFiles, setProofFiles] = useState<File[]>([]);
+  const [previewUrls, setPreviewUrls] = useState<string[]>([]);
   const [message, setMessage] = useState('');
 
   const isAdmin = user?.role === 'admin';
@@ -197,26 +200,48 @@ export default function FinancePage() {
     return pages;
   };
 
-  // Cleanup preview URL when component unmounts
+  // Cleanup preview URLs when component unmounts
   useEffect(() => {
     return () => {
-      if (previewUrl) {
-        URL.revokeObjectURL(previewUrl);
-      }
+      previewUrls.forEach(url => {
+        if (url) {
+          URL.revokeObjectURL(url);
+        }
+      });
     };
-  }, [previewUrl]);
+  }, [previewUrls]);
 
   // Handle functions for manual input
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (file) {
-      validateAndSetFile(file);
-    } else {
-      setProofFile(null);
+    const files = e.target.files;
+    if (files && files.length > 0) {
+      const fileArray = Array.from(files);
+      const validFiles: File[] = [];
+      const newPreviewUrls: string[] = [];
+      
+      for (const file of fileArray) {
+        if (validateFile(file)) {
+          validFiles.push(file);
+          
+          // Create preview URL for images
+          if (file.type.startsWith('image/')) {
+            const url = URL.createObjectURL(file);
+            newPreviewUrls.push(url);
+          } else {
+            newPreviewUrls.push('');
+          }
+        }
+      }
+      
+      if (validFiles.length > 0) {
+        setProofFiles(prev => [...prev, ...validFiles]);
+        setPreviewUrls(prev => [...prev, ...newPreviewUrls]);
+        setMessage('');
+      }
     }
   };
 
-  const validateAndSetFile = (file: File) => {
+  const validateFile = (file: File) => {
     // Validate file type
     const allowedTypes = ['image/jpeg', 'image/jpg', 'image/png', 'image/gif', 'application/pdf'];
     if (!allowedTypes.includes(file.type)) {
@@ -230,30 +255,51 @@ export default function FinancePage() {
       return false;
     }
     
-    setProofFile(file);
-    
-    // Create preview URL for images
-    if (file.type.startsWith('image/')) {
-      const url = URL.createObjectURL(file);
-      setPreviewUrl(url);
-    } else {
-      setPreviewUrl(null);
-    }
-    
-    setMessage('');
     return true;
   };
 
   const handleDrop = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
-    const file = e.dataTransfer.files[0];
-    if (file) {
-      validateAndSetFile(file);
+    const files = e.dataTransfer.files;
+    if (files && files.length > 0) {
+      const fileArray = Array.from(files);
+      const validFiles: File[] = [];
+      const newPreviewUrls: string[] = [];
+      
+      for (const file of fileArray) {
+        if (validateFile(file)) {
+          validFiles.push(file);
+          
+          // Create preview URL for images
+          if (file.type.startsWith('image/')) {
+            const url = URL.createObjectURL(file);
+            newPreviewUrls.push(url);
+          } else {
+            newPreviewUrls.push('');
+          }
+        }
+      }
+      
+      if (validFiles.length > 0) {
+        setProofFiles(prev => [...prev, ...validFiles]);
+        setPreviewUrls(prev => [...prev, ...newPreviewUrls]);
+        setMessage('');
+      }
     }
   };
 
   const handleDragOver = (e: React.DragEvent<HTMLDivElement>) => {
     e.preventDefault();
+  };
+
+  const removeFile = (index: number) => {
+    // Cleanup preview URL if it exists
+    if (previewUrls[index]) {
+      URL.revokeObjectURL(previewUrls[index]);
+    }
+    
+    setProofFiles(prev => prev.filter((_, i) => i !== index));
+    setPreviewUrls(prev => prev.filter((_, i) => i !== index));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -274,17 +320,19 @@ export default function FinancePage() {
     }
 
     try {
-      let proofUrl: string | undefined = undefined;
+      const proofUrls: string[] = [];
       
-      // Upload file if selected
-      if (proofFile) {
-        const uploadResult = await uploadProof(proofFile);
-        if (uploadResult) {
-          proofUrl = uploadResult.url;
-        } else {
-          setMessage('Gagal mengupload file bukti pembayaran');
-          setIsSubmitting(false);
-          return;
+      // Upload files if selected
+      if (proofFiles.length > 0) {
+        for (const file of proofFiles) {
+          const uploadResult = await uploadProof(file);
+          if (uploadResult) {
+            proofUrls.push(uploadResult.url);
+          } else {
+            setMessage('Gagal mengupload file bukti pembayaran');
+            setIsSubmitting(false);
+            return;
+          }
         }
       }
 
@@ -297,7 +345,8 @@ export default function FinancePage() {
         date: formData.date,
         house_block: formData.houseBlock || undefined,
         user_uuid: formData.user_uuid || undefined,
-        proof_url: proofUrl,
+        proof_url: proofUrls.length > 0 ? proofUrls[0] : undefined, // Keep first file for backward compatibility
+        proof_urls: proofUrls.length > 0 ? proofUrls : undefined, // Store all files in new field
       };
 
       const result = await createRecord(recordData);
@@ -330,8 +379,16 @@ export default function FinancePage() {
       houseBlock: '',
       user_uuid: ''
     });
-    setProofFile(null);
-    setPreviewUrl(null);
+    
+    // Cleanup all preview URLs
+    previewUrls.forEach(url => {
+      if (url) {
+        URL.revokeObjectURL(url);
+      }
+    });
+    
+    setProofFiles([]);
+    setPreviewUrls([]);
     setMessage('');
   };
 
@@ -544,7 +601,7 @@ export default function FinancePage() {
                             onDrop={handleDrop}
                             onDragOver={handleDragOver}
                           >
-                            {!proofFile ? (
+                            {proofFiles.length === 0 ? (
                               <div className="border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:border-gray-400 transition-colors">
                                 <div className="space-y-2">
                                   <Upload className="h-6 w-6 mx-auto text-gray-400" />
@@ -554,7 +611,10 @@ export default function FinancePage() {
                                     </label>
                                   </div>
                                   <p className="text-xs text-gray-500">
-                                    JPG, PNG, GIF atau PDF (maks. 5MB)
+                                    JPG, PNG, GIF atau PDF (maks. 5MB per file)
+                                  </p>
+                                  <p className="text-xs text-gray-500">
+                                    Bisa upload multiple files
                                   </p>
                                 </div>
                                 <Input
@@ -562,83 +622,77 @@ export default function FinancePage() {
                                   type="file"
                                   accept="image/*,application/pdf"
                                   onChange={handleFileChange}
+                                  multiple
                                   className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                                 />
                               </div>
                             ) : (
-                              <div className="border-2 border-green-300 rounded-lg p-3 bg-green-50">
-                                <div className="flex items-start space-x-3">
-                                  <div className="flex-shrink-0">
-                                    {proofFile.type.startsWith('image/') && previewUrl ? (
-                                      <div className="w-16 h-16 bg-gray-100 rounded-lg overflow-hidden relative">
-                                        <Image 
-                                          src={previewUrl} 
-                                          alt="Preview" 
-                                          fill
-                                          className="object-cover"
-                                          unoptimized
-                                        />
+                              <div className="space-y-3">
+                                {proofFiles.map((file, index) => (
+                                  <div key={index} className="border-2 border-green-300 rounded-lg p-3 bg-green-50">
+                                    <div className="flex items-start space-x-3">
+                                      <div className="flex-shrink-0">
+                                        {file.type.startsWith('image/') && previewUrls[index] ? (
+                                          <div className="w-16 h-16 bg-gray-100 rounded-lg overflow-hidden relative">
+                                            <Image 
+                                              src={previewUrls[index]} 
+                                              alt="Preview" 
+                                              fill
+                                              className="object-cover"
+                                              unoptimized
+                                            />
+                                          </div>
+                                        ) : (
+                                          <div className="w-16 h-16 bg-red-100 rounded-lg flex items-center justify-center">
+                                            <FileText className="h-8 w-8 text-red-600" />
+                                          </div>
+                                        )}
                                       </div>
-                                    ) : (
-                                      <div className="w-16 h-16 bg-red-100 rounded-lg flex items-center justify-center">
-                                        <FileText className="h-8 w-8 text-red-600" />
-                                      </div>
-                                    )}
-                                  </div>
-                                  <div className="flex-1">
-                                    <div className="flex items-start justify-between">
-                                      <div>
-                                        <p className="text-sm font-medium text-green-800">
-                                          {proofFile.name}
-                                        </p>
-                                        <p className="text-xs text-green-600">
-                                          {(proofFile.size / 1024 / 1024).toFixed(2)} MB
-                                        </p>
-                                        <p className="text-xs text-gray-500 mt-1">
-                                          {proofFile.type.startsWith('image/') ? 'Gambar' : 'Dokumen PDF'}
-                                        </p>
-                                      </div>
-                                      <div className="flex space-x-1 ml-2">
-                                        <Button
-                                          type="button"
-                                          variant="outline"
-                                          size="sm"
-                                          onClick={() => {
-                                            const fileInput = document.getElementById('proofFileMobile') as HTMLInputElement;
-                                            if (fileInput) fileInput.click();
-                                          }}
-                                          className="text-xs px-2 py-1 h-6"
-                                        >
-                                          Ubah
-                                        </Button>
-                                        <Button
-                                          type="button"
-                                          variant="ghost"
-                                          size="sm"
-                                          onClick={() => {
-                                            if (previewUrl) {
-                                              URL.revokeObjectURL(previewUrl);
-                                            }
-                                            setProofFile(null);
-                                            setPreviewUrl(null);
-                                            const fileInput = document.getElementById('proofFileMobile') as HTMLInputElement;
-                                            if (fileInput) fileInput.value = '';
-                                          }}
-                                          className="text-red-600 hover:text-red-700 hover:bg-red-50 h-6 w-6 p-0"
-                                        >
-                                          <X className="h-3 w-3" />
-                                        </Button>
+                                      <div className="flex-1">
+                                        <div className="flex items-start justify-between">
+                                          <div>
+                                            <p className="text-sm font-medium text-green-800">
+                                              {file.name}
+                                            </p>
+                                            <p className="text-xs text-green-600">
+                                              {(file.size / 1024 / 1024).toFixed(2)} MB
+                                            </p>
+                                            <p className="text-xs text-gray-500 mt-1">
+                                              {file.type.startsWith('image/') ? 'Gambar' : 'Dokumen PDF'}
+                                            </p>
+                                          </div>
+                                          <Button
+                                            type="button"
+                                            variant="ghost"
+                                            size="sm"
+                                            onClick={() => removeFile(index)}
+                                            className="text-red-600 hover:text-red-700 hover:bg-red-50 h-6 w-6 p-0"
+                                          >
+                                            <X className="h-3 w-3" />
+                                          </Button>
+                                        </div>
                                       </div>
                                     </div>
                                   </div>
+                                ))}
+                                
+                                {/* Add more files button */}
+                                <div className="border-2 border-dashed border-gray-300 rounded-lg p-3 text-center hover:border-gray-400 transition-colors">
+                                  <div className="space-y-2">
+                                    <Plus className="h-5 w-5 mx-auto text-gray-400" />
+                                    <label htmlFor="proofFileMobileAdd" className="cursor-pointer text-blue-600 hover:text-blue-500 text-sm">
+                                      Tambah file lainnya
+                                    </label>
+                                  </div>
+                                  <Input
+                                    id="proofFileMobileAdd"
+                                    type="file"
+                                    accept="image/*,application/pdf"
+                                    onChange={handleFileChange}
+                                    multiple
+                                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                                  />
                                 </div>
-                                <Input
-                                  id="proofFileMobile"
-                                  type="file"
-                                  accept="image/*,application/pdf"
-                                  onChange={handleFileChange}
-                                  className="hidden"
-                                />
                               </div>
                             )}
                           </div>
@@ -808,7 +862,7 @@ export default function FinancePage() {
                           onDrop={handleDrop}
                           onDragOver={handleDragOver}
                         >
-                          {!proofFile ? (
+                          {proofFiles.length === 0 ? (
                             <div className="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center hover:border-gray-400 transition-colors">
                               <div className="space-y-2">
                                 <Upload className="h-8 w-8 mx-auto text-gray-400" />
@@ -819,7 +873,10 @@ export default function FinancePage() {
                                   {' '}atau drag & drop di sini
                                 </div>
                                 <p className="text-xs text-gray-500">
-                                  JPG, PNG, GIF atau PDF (maks. 5MB)
+                                  JPG, PNG, GIF atau PDF (maks. 5MB per file)
+                                </p>
+                                <p className="text-xs text-gray-500">
+                                  Bisa upload multiple files
                                 </p>
                               </div>
                               <Input
@@ -827,86 +884,77 @@ export default function FinancePage() {
                                 type="file"
                                 accept="image/*,application/pdf"
                                 onChange={handleFileChange}
+                                multiple
                                 className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
                               />
                             </div>
                           ) : (
-                            <div className="border-2 border-green-300 rounded-lg p-4 bg-green-50">
-                              <div className="flex items-start space-x-3">
-                                <div className="flex-shrink-0">
-                                  {proofFile.type.startsWith('image/') && previewUrl ? (
-                                    <div className="w-20 h-20 bg-gray-100 rounded-lg overflow-hidden relative">
-                                      <Image 
-                                        src={previewUrl} 
-                                        alt="Preview" 
-                                        fill
-                                        className="object-cover"
-                                        unoptimized
-                                      />
+                            <div className="space-y-3">
+                              {proofFiles.map((file, index) => (
+                                <div key={index} className="border-2 border-green-300 rounded-lg p-4 bg-green-50">
+                                  <div className="flex items-start space-x-3">
+                                    <div className="flex-shrink-0">
+                                      {file.type.startsWith('image/') && previewUrls[index] ? (
+                                        <div className="w-20 h-20 bg-gray-100 rounded-lg overflow-hidden relative">
+                                          <Image 
+                                            src={previewUrls[index]} 
+                                            alt="Preview" 
+                                            fill
+                                            className="object-cover"
+                                            unoptimized
+                                          />
+                                        </div>
+                                      ) : (
+                                        <div className="w-20 h-20 bg-red-100 rounded-lg flex items-center justify-center">
+                                          <FileText className="h-10 w-10 text-red-600" />
+                                        </div>
+                                      )}
                                     </div>
-                                  ) : (
-                                    <div className="w-20 h-20 bg-red-100 rounded-lg flex items-center justify-center">
-                                      <FileText className="h-10 w-10 text-red-600" />
-                                    </div>
-                                  )}
-                                </div>
-                                <div className="flex-1">
-                                  <div className="flex items-start justify-between">
-                                    <div>
-                                      <p className="text-sm font-medium text-green-800">
-                                        {proofFile.name}
-                                      </p>
-                                      <p className="text-xs text-green-600">
-                                        {(proofFile.size / 1024 / 1024).toFixed(2)} MB
-                                      </p>
-                                      <p className="text-xs text-gray-500 mt-1">
-                                        {proofFile.type.startsWith('image/') ? 'Gambar' : 'Dokumen PDF'}
-                                      </p>
-                                    </div>
-                                    <div className="flex space-x-1 ml-2">
-                                      <Button
-                                        type="button"
-                                        variant="outline"
-                                        size="sm"
-                                        onClick={() => {
-                                          // Change file
-                                          const fileInput = document.getElementById('proofFile') as HTMLInputElement;
-                                          if (fileInput) fileInput.click();
-                                        }}
-                                        className="text-xs px-2 py-1 h-6"
-                                      >
-                                        Ubah
-                                      </Button>
-                                      <Button
-                                        type="button"
-                                        variant="ghost"
-                                        size="sm"
-                                        onClick={() => {
-                                          // Clean up preview URL
-                                          if (previewUrl) {
-                                            URL.revokeObjectURL(previewUrl);
-                                          }
-                                          setProofFile(null);
-                                          setPreviewUrl(null);
-                                          // Reset file input
-                                          const fileInput = document.getElementById('proofFile') as HTMLInputElement;
-                                          if (fileInput) fileInput.value = '';
-                                        }}
-                                        className="text-red-600 hover:text-red-700 hover:bg-red-50 h-6 w-6 p-0"
-                                      >
-                                        <X className="h-3 w-3" />
-                                      </Button>
+                                    <div className="flex-1">
+                                      <div className="flex items-start justify-between">
+                                        <div>
+                                          <p className="text-sm font-medium text-green-800">
+                                            {file.name}
+                                          </p>
+                                          <p className="text-xs text-green-600">
+                                            {(file.size / 1024 / 1024).toFixed(2)} MB
+                                          </p>
+                                          <p className="text-xs text-gray-500 mt-1">
+                                            {file.type.startsWith('image/') ? 'Gambar' : 'Dokumen PDF'}
+                                          </p>
+                                        </div>
+                                        <Button
+                                          type="button"
+                                          variant="ghost"
+                                          size="sm"
+                                          onClick={() => removeFile(index)}
+                                          className="text-red-600 hover:text-red-700 hover:bg-red-50 h-6 w-6 p-0"
+                                        >
+                                          <X className="h-3 w-3" />
+                                        </Button>
+                                      </div>
                                     </div>
                                   </div>
                                 </div>
+                              ))}
+                              
+                              {/* Add more files button */}
+                              <div className="border-2 border-dashed border-gray-300 rounded-lg p-4 text-center hover:border-gray-400 transition-colors">
+                                <div className="space-y-2">
+                                  <Plus className="h-6 w-6 mx-auto text-gray-400" />
+                                  <label htmlFor="proofFileAdd" className="cursor-pointer text-blue-600 hover:text-blue-500 text-sm">
+                                    Tambah file lainnya
+                                  </label>
+                                </div>
+                                <Input
+                                  id="proofFileAdd"
+                                  type="file"
+                                  accept="image/*,application/pdf"
+                                  onChange={handleFileChange}
+                                  multiple
+                                  className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                                />
                               </div>
-                              <Input
-                                id="proofFile"
-                                type="file"
-                                accept="image/*,application/pdf"
-                                onChange={handleFileChange}
-                                className="hidden"
-                              />
                             </div>
                           )}
                         </div>
@@ -1139,7 +1187,7 @@ export default function FinancePage() {
                         }`}>
                           {record.type === 'income' ? '+' : '-'}Rp {record.amount.toLocaleString('id-ID')}
                         </TableCell>
-                        <TableCell>{record.description}</TableCell>
+                        <TableCell className="text-ellipsis max-w-[300px] overflow-hidden">{record.description}</TableCell>
                         <TableCell>{record.created_by_user?.name || 'System'}</TableCell>
                         <TableCell>
                           <div className="flex space-x-2">
@@ -1151,7 +1199,25 @@ export default function FinancePage() {
                             >
                               <Eye className="h-4 w-4" />
                             </Button>
-                            {record.proof_url && (
+                            {(record.proof_urls && record.proof_urls.length > 0) ? (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  const proofUrls = record.proof_urls || [];
+                                  if (proofUrls.length > 0) {
+                                    setViewingProofs(proofUrls);
+                                    setCurrentProofIndex(0);
+                                  }
+                                }}
+                                title={`Lihat bukti pembayaran (${record.proof_urls.length} file)`}
+                              >
+                                <FileText className="h-4 w-4" />
+                                {record.proof_urls.length > 1 && (
+                                  <span className="ml-1 text-xs">({record.proof_urls.length})</span>
+                                )}
+                              </Button>
+                            ) : record.proof_url ? (
                               <Button
                                 variant="outline"
                                 size="sm"
@@ -1161,14 +1227,15 @@ export default function FinancePage() {
                                     window.open(record.proof_url!, '_blank');
                                   } else {
                                     // For images, show in modal
-                                    setViewingProof(record.proof_url!);
+                                    setViewingProofs([record.proof_url!]);
+                                    setCurrentProofIndex(0);
                                   }
                                 }}
                                 title="Lihat bukti pembayaran"
                               >
                                 <FileText className="h-4 w-4" />
                               </Button>
-                            )}
+                            ) : null}
                           </div>
                         </TableCell>
                       </TableRow>
@@ -1241,16 +1308,26 @@ export default function FinancePage() {
       </Card>
 
       {/* Image Viewer Modal/Drawer */}
-      {viewingProof && (
+      {viewingProofs.length > 0 && (
         <>
           {isMobile ? (
-            <Drawer open={!!viewingProof} onOpenChange={() => setViewingProof(null)}>
+            <Drawer open={viewingProofs.length > 0} onOpenChange={() => {
+              setViewingProofs([]);
+              setCurrentProofIndex(0);
+            }}>
               <DrawerContent className="max-h-[95vh]">
                 <DrawerHeader className="text-left border-b pb-3">
-                  <DrawerTitle className="text-lg font-semibold">Bukti Pembayaran</DrawerTitle>
+                  <DrawerTitle className="text-lg font-semibold flex items-center justify-between">
+                    <span>Bukti Pembayaran</span>
+                    {viewingProofs.length > 1 && (
+                      <span className="text-sm text-muted-foreground">
+                        {currentProofIndex + 1} dari {viewingProofs.length}
+                      </span>
+                    )}
+                  </DrawerTitle>
                 </DrawerHeader>
                 <div className="flex-1 overflow-y-auto px-4 py-4">
-                  {viewingProof.toLowerCase().includes('.pdf') ? (
+                  {viewingProofs[currentProofIndex]?.toLowerCase().includes('.pdf') ? (
                     <div className="text-center py-12">
                       <div className="mb-6">
                         <FileText className="h-20 w-20 mx-auto mb-4 text-gray-400" />
@@ -1258,7 +1335,7 @@ export default function FinancePage() {
                         <p className="text-sm text-gray-500 mb-6">File PDF tidak dapat ditampilkan langsung di aplikasi</p>
                       </div>
                       <Button 
-                        onClick={() => window.open(viewingProof, '_blank')}
+                        onClick={() => window.open(viewingProofs[currentProofIndex], '_blank')}
                         className="w-full"
                         size="lg"
                       >
@@ -1270,8 +1347,8 @@ export default function FinancePage() {
                     <div className="space-y-4">
                       <div className="relative bg-gray-50 rounded-lg overflow-hidden">
                         <Image
-                          src={viewingProof}
-                          alt="Bukti Pembayaran"
+                          src={viewingProofs[currentProofIndex]}
+                          alt={`Bukti Pembayaran ${currentProofIndex + 1}`}
                           width={400}
                           height={600}
                           className="w-full h-auto object-contain max-h-[60vh]"
@@ -1282,10 +1359,44 @@ export default function FinancePage() {
                           }}
                         />
                       </div>
+                      
+                      {/* Navigation Controls */}
+                      {viewingProofs.length > 1 && (
+                        <div className="flex justify-center items-center space-x-4">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setCurrentProofIndex(Math.max(0, currentProofIndex - 1))}
+                            disabled={currentProofIndex === 0}
+                          >
+                            <ChevronLeft className="h-4 w-4" />
+                          </Button>
+                          <div className="flex space-x-2">
+                            {viewingProofs.map((_, index) => (
+                              <button
+                                key={index}
+                                onClick={() => setCurrentProofIndex(index)}
+                                className={`w-2 h-2 rounded-full ${
+                                  index === currentProofIndex ? 'bg-black' : 'bg-gray-300'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setCurrentProofIndex(Math.min(viewingProofs.length - 1, currentProofIndex + 1))}
+                            disabled={currentProofIndex === viewingProofs.length - 1}
+                          >
+                            <ChevronRight className="h-4 w-4" />
+                          </Button>
+                        </div>
+                      )}
+                      
                       <div className="text-center">
                         <Button 
                           variant="outline"
-                          onClick={() => window.open(viewingProof, '_blank')}
+                          onClick={() => window.open(viewingProofs[currentProofIndex], '_blank')}
                           className="w-full"
                           size="lg"
                         >
@@ -1299,7 +1410,10 @@ export default function FinancePage() {
                 <DrawerFooter className="pt-4 border-t">
                   <Button 
                     variant="outline"
-                    onClick={() => setViewingProof(null)} 
+                    onClick={() => {
+                      setViewingProofs([]);
+                      setCurrentProofIndex(0);
+                    }} 
                     className="w-full"
                     size="lg"
                   >
@@ -1309,30 +1423,77 @@ export default function FinancePage() {
               </DrawerContent>
             </Drawer>
           ) : (
-            <Dialog open={!!viewingProof} onOpenChange={() => setViewingProof(null)}>
+            <Dialog open={viewingProofs.length > 0} onOpenChange={() => {
+              setViewingProofs([]);
+              setCurrentProofIndex(0);
+            }}>
               <DialogContent className="max-w-4xl mx-4 max-h-[90vh] overflow-y-auto">
                 <DialogHeader>
-                  <DialogTitle>Bukti Pembayaran</DialogTitle>
+                  <DialogTitle className="flex items-center justify-between">
+                    <span>Bukti Pembayaran</span>
+                    {viewingProofs.length > 1 && (
+                      <span className="text-sm text-muted-foreground">
+                        {currentProofIndex + 1} dari {viewingProofs.length}
+                      </span>
+                    )}
+                  </DialogTitle>
                 </DialogHeader>
                 <div className="mt-4 pb-4">
-                  {viewingProof.toLowerCase().includes('.pdf') ? (
+                  {viewingProofs[currentProofIndex]?.toLowerCase().includes('.pdf') ? (
                     <div className="text-center py-8">
                       <FileText className="h-16 w-16 mx-auto mb-4 text-gray-400" />
                       <p className="mb-4">File PDF tidak dapat ditampilkan di sini</p>
-                      <Button onClick={() => window.open(viewingProof, '_blank')}>
+                      <Button onClick={() => window.open(viewingProofs[currentProofIndex], '_blank')}>
                         Buka dalam Tab Baru
                       </Button>
                     </div>
                   ) : (
-                    <div className="relative max-h-96 overflow-hidden rounded-lg">
-                      <Image
-                        src={viewingProof}
-                        alt="Bukti Pembayaran"
-                        width={800}
-                        height={600}
-                        className="w-full h-auto object-contain"
-                        unoptimized
-                      />
+                    <div className="space-y-4">
+                      <div className="relative max-h-96 overflow-hidden rounded-lg">
+                        <Image
+                          src={viewingProofs[currentProofIndex]}
+                          alt={`Bukti Pembayaran ${currentProofIndex + 1}`}
+                          width={800}
+                          height={600}
+                          className="w-full h-auto object-contain"
+                          unoptimized
+                        />
+                      </div>
+                      
+                      {/* Navigation Controls */}
+                      {viewingProofs.length > 1 && (
+                        <div className="flex justify-center items-center space-x-4">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setCurrentProofIndex(Math.max(0, currentProofIndex - 1))}
+                            disabled={currentProofIndex === 0}
+                          >
+                            <ChevronLeft className="h-4 w-4 mr-2" />
+                            Sebelumnya
+                          </Button>
+                          <div className="flex space-x-2">
+                            {viewingProofs.map((_, index) => (
+                              <button
+                                key={index}
+                                onClick={() => setCurrentProofIndex(index)}
+                                className={`w-3 h-3 rounded-full ${
+                                  index === currentProofIndex ? 'bg-blue-600' : 'bg-gray-300'
+                                }`}
+                              />
+                            ))}
+                          </div>
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            onClick={() => setCurrentProofIndex(Math.min(viewingProofs.length - 1, currentProofIndex + 1))}
+                            disabled={currentProofIndex === viewingProofs.length - 1}
+                          >
+                            Selanjutnya
+                            <ChevronRight className="h-4 w-4 ml-2" />
+                          </Button>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -1418,7 +1579,65 @@ export default function FinancePage() {
                         </p>
                       </div>
                       
-                      {viewingTransaction.proof_url && (
+                      {(viewingTransaction.proof_urls && viewingTransaction.proof_urls.length > 0) ? (
+                        <div>
+                          <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">
+                            Bukti Pembayaran ({viewingTransaction.proof_urls.length} file)
+                          </Label>
+                          <div className="mt-2 space-y-3">
+                            {viewingTransaction.proof_urls.map((proofUrl, index) => (
+                              <div key={index}>
+                                {proofUrl.toLowerCase().includes('.pdf') ? (
+                                  <div className="p-4 bg-gray-50 border-2 border-dashed border-gray-300 rounded-lg text-center">
+                                    <FileText className="h-10 w-10 mx-auto mb-2 text-gray-600" />
+                                    <p className="text-xs text-gray-600 mb-3">File bukti pembayaran {index + 1}</p>
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => window.open(proofUrl, '_blank')}
+                                      className="text-xs"
+                                    >
+                                      <Eye className="h-3 w-3 mr-1" />
+                                      Lihat File
+                                    </Button>
+                                  </div>
+                                ) : (
+                                  <div className="space-y-2">
+                                    <div className="aspect-video relative bg-gray-100 rounded-lg overflow-hidden">
+                                      <Image
+                                        src={proofUrl}
+                                        alt={`Bukti Pembayaran ${index + 1}`}
+                                        fill
+                                        className="object-contain cursor-pointer"
+                                        onClick={() => {
+                                          setViewingProofs(viewingTransaction.proof_urls!);
+                                          setCurrentProofIndex(index);
+                                        }}
+                                        onError={(e) => {
+                                          const target = e.target as HTMLImageElement;
+                                          target.style.display = 'none';
+                                        }}
+                                      />
+                                    </div>
+                                    <Button
+                                      variant="outline"
+                                      size="sm"
+                                      onClick={() => {
+                                        setViewingProofs(viewingTransaction.proof_urls!);
+                                        setCurrentProofIndex(index);
+                                      }}
+                                      className="w-full text-xs"
+                                    >
+                                      <Eye className="h-3 w-3 mr-1" />
+                                      Lihat Gambar {index + 1}
+                                    </Button>
+                                  </div>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        </div>
+                      ) : viewingTransaction.proof_url ? (
                         <div>
                           <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Bukti Pembayaran</Label>
                           <div className="mt-2">
@@ -1452,7 +1671,7 @@ export default function FinancePage() {
                             )}
                           </div>
                         </div>
-                      )}
+                      ) : null}
                     </div>
                   </div>
                 </div>
@@ -1541,7 +1760,69 @@ export default function FinancePage() {
                     </p>
                   </div>
                   
-                  {viewingTransaction.proof_url && (
+                  {(viewingTransaction.proof_urls && viewingTransaction.proof_urls.length > 0) ? (
+                    <div>
+                      <Label className="text-sm font-medium">
+                        Bukti Pembayaran ({viewingTransaction.proof_urls.length} file)
+                      </Label>
+                      <div className="mt-2 space-y-4">
+                        {viewingTransaction.proof_urls.map((proofUrl, index) => (
+                          <div key={index} className="border rounded-lg p-3">
+                            <div className="flex items-center justify-between mb-2">
+                              <span className="text-sm font-medium text-gray-700">
+                                File {index + 1}
+                              </span>
+                            </div>
+                            {proofUrl.toLowerCase().includes('.pdf') ? (
+                              <div className="p-4 bg-gray-50 border-2 border-dashed border-gray-300 rounded-lg text-center">
+                                <FileText className="h-12 w-12 mx-auto mb-2 text-gray-600" />
+                                <p className="text-sm text-gray-600 mb-2">File bukti pembayaran</p>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => window.open(proofUrl, '_blank')}
+                                >
+                                  <Eye className="h-4 w-4 mr-2" />
+                                  Lihat File
+                                </Button>
+                              </div>
+                            ) : (
+                              <div className="space-y-2">
+                                <div className="aspect-video relative bg-gray-100 rounded overflow-hidden max-h-48">
+                                  <Image
+                                    src={proofUrl}
+                                    alt={`Bukti Pembayaran ${index + 1}`}
+                                    fill
+                                    className="object-contain cursor-pointer"
+                                    onClick={() => {
+                                      setViewingProofs(viewingTransaction.proof_urls!);
+                                      setCurrentProofIndex(index);
+                                    }}
+                                    onError={(e) => {
+                                      const target = e.target as HTMLImageElement;
+                                      target.style.display = 'none';
+                                    }}
+                                  />
+                                </div>
+                                <Button
+                                  variant="outline"
+                                  size="sm"
+                                  onClick={() => {
+                                    setViewingProofs(viewingTransaction.proof_urls!);
+                                    setCurrentProofIndex(index);
+                                  }}
+                                  className="w-full"
+                                >
+                                  <Eye className="h-4 w-4 mr-2" />
+                                  Lihat Gambar {index + 1}
+                                </Button>
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : viewingTransaction.proof_url ? (
                     <div>
                       <Label className="text-sm font-medium">Bukti Pembayaran</Label>
                       <div className="mt-2 space-y-2">
@@ -1574,7 +1855,7 @@ export default function FinancePage() {
                         )}
                       </div>
                     </div>
-                  )}
+                  ) : null}
                   
                   <div className="flex justify-end">
                     <Button onClick={() => setViewingTransaction(null)} className="w-full md:w-auto">

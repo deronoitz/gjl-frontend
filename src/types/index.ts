@@ -84,16 +84,9 @@ export interface FinancialRecord {
   amount: number;
   description: string;
   date: Date;
-  proofUrl?: string;
+  proofUrl?: string; // Keep for backward compatibility
+  proof_urls?: string[]; // New field for multiple URLs
   houseBlock?: string;
   createdBy: string;
   createdAt: Date;
-}
-
-export interface Position {
-  id: string;
-  position: string;
-  order: number;
-  created_at: string;
-  updated_at: string;
 }
