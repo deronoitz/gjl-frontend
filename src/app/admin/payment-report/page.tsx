@@ -14,6 +14,15 @@ import { usePaymentStatus } from '@/hooks/use-payment-status';
 import { FileText, Download, Calendar, Users, CheckCircle2, XCircle } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { toast } from 'sonner';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+
+// Extend jsPDF type to include autoTable properties
+interface jsPDFWithAutoTable extends jsPDF {
+  lastAutoTable?: {
+    finalY: number;
+  };
+}
 
 interface PaymentReportData {
   user: UserType;
@@ -243,38 +252,142 @@ export default function PaymentReportPage() {
     }
   };
 
-  // Handle CSV export
-  const handleExportCSV = () => {
+  // Handle PDF export
+  const handleExportPDF = () => {
     try {
-      const headers = ['Blok Rumah', 'Nama', ...MONTHS, 'Total Bayar', 'Status'];
-      const csvData = reportData.map(data => [
+      // Create new PDF document in landscape orientation
+      const doc = new jsPDF({
+        orientation: 'landscape',
+        unit: 'mm',
+        format: 'a4'
+      }) as jsPDFWithAutoTable;
+      
+      // Add title
+      doc.setFontSize(16);
+      doc.setFont('helvetica', 'bold');
+      doc.text('Laporan Pembayaran Iuran Bulanan', 10, 20);
+      
+      // Add year and date info
+      doc.setFontSize(12);
+      doc.setFont('helvetica', 'normal');
+      doc.text(`Tahun: ${selectedYear}`, 10, 30);
+      doc.text(`Dicetak pada: ${new Date().toLocaleDateString('id-ID', { 
+        weekday: 'long', 
+        year: 'numeric', 
+        month: 'long', 
+        day: 'numeric' 
+      })}`, 10, 38);
+      
+      // Add statistics
+      doc.setFontSize(10);
+      doc.text(`Total Warga: ${totalUsers} | Total Pembayaran: ${totalPaymentsMade}/${totalPaymentsPossible} | Persentase: ${paymentPercentage.toFixed(1)}%`, 10, 48);
+      
+      // Prepare table data
+      const headers = [
+        'No',
+        'Blok', 
+        'Nama', 
+        ...MONTHS.map(month => month.substring(0, 3)), 
+        'Total', 
+        'Status'
+      ];
+      
+      const tableData = reportData.map((data, index) => [
+        (index + 1).toString(),
         data.user.house_number,
         data.user.name,
-        ...Array.from({ length: 12 }, (_, index) => {
-          const monthNumber = index + 1;
-          return data.payments[monthNumber] ? 'V' : 'X';
+        ...Array.from({ length: 12 }, (_, monthIndex) => {
+          const monthNumber = monthIndex + 1;
+          return data.payments[monthNumber] ? 'LUNAS' : 'BELUM';
         }),
         `${data.totalPaid}/12`,
         data.totalPaid >= 10 ? 'Baik' : data.totalPaid >= 6 ? 'Cukup' : 'Kurang'
       ]);
 
-      const csvContent = [headers, ...csvData]
-        .map(row => row.map(cell => `"${cell}"`).join(','))
-        .join('\n');
+      // Create table using autoTable
+      autoTable(doc, {
+        head: [headers],
+        body: tableData,
+        startY: 55,
+        styles: {
+          fontSize: 8,
+          cellPadding: 2,
+        },
+        headStyles: {
+          fillColor: [63, 81, 181], // Blue color
+          textColor: 255,
+          fontStyle: 'bold',
+        },
+        columnStyles: {
+          0: { cellWidth: 10 }, // No
+          1: { cellWidth: 20 }, // Blok Rumah
+          2: { cellWidth: 30 }, // Nama (dikurangi sedikit)
+          // Months (columns 3-14) - diperbesar untuk teks LUNAS/BELUM
+          3: { cellWidth: 15, halign: 'center' },
+          4: { cellWidth: 15, halign: 'center' },
+          5: { cellWidth: 15, halign: 'center' },
+          6: { cellWidth: 15, halign: 'center' },
+          7: { cellWidth: 15, halign: 'center' },
+          8: { cellWidth: 15, halign: 'center' },
+          9: { cellWidth: 15, halign: 'center' },
+          10: { cellWidth: 15, halign: 'center' },
+          11: { cellWidth: 15, halign: 'center' },
+          12: { cellWidth: 15, halign: 'center' },
+          13: { cellWidth: 15, halign: 'center' },
+          14: { cellWidth: 15, halign: 'center' },
+          15: { cellWidth: 15, halign: 'center' }, // Total
+          16: { cellWidth: 18, halign: 'center' }, // Status
+        },
+        didParseCell: function (data) {
+          // Color coding for payment status
+          if (data.column.index >= 3 && data.column.index <= 14) { // Month columns
+            if (data.cell.text[0] === 'LUNAS') {
+              data.cell.styles.textColor = [0, 128, 0]; // Green for paid
+              data.cell.styles.fontStyle = 'bold';
+              data.cell.styles.fillColor = [240, 255, 240]; // Light green background
+            } else if (data.cell.text[0] === 'BELUM') {
+              data.cell.styles.textColor = [255, 0, 0]; // Red for unpaid
+              data.cell.styles.fontStyle = 'bold';
+              data.cell.styles.fillColor = [255, 240, 240]; // Light red background
+            }
+          }
+          
+          // Color coding for status column
+          if (data.column.index === 16) { // Status column
+            const status = data.cell.text[0];
+            if (status === 'Baik') {
+              data.cell.styles.fillColor = [212, 237, 218]; // Light green
+              data.cell.styles.textColor = [25, 135, 84]; // Dark green
+            } else if (status === 'Cukup') {
+              data.cell.styles.fillColor = [255, 243, 205]; // Light yellow
+              data.cell.styles.textColor = [133, 77, 14]; // Dark yellow
+            } else if (status === 'Kurang') {
+              data.cell.styles.fillColor = [248, 215, 218]; // Light red
+              data.cell.styles.textColor = [114, 28, 36]; // Dark red
+            }
+          }
+        },
+        margin: { top: 55, left: 10, right: 10 }, // Margin kiri-kanan dikurangi untuk landscape
+        tableWidth: 'auto',
+        pageBreak: 'auto',
+      });
 
-      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(blob);
-      link.download = `laporan-pembayaran-${selectedYear}.csv`;
-      link.click();
+      // Add footer with legend
+      const finalY = doc.lastAutoTable?.finalY || 55;
+      doc.setFontSize(8);
+      doc.text('Keterangan: LUNAS = Sudah Bayar, BELUM = Belum Bayar', 14, finalY + 10);
       
-      toast.success('File CSV berhasil diunduh!', {
+      
+      // Save the PDF
+      doc.save(`laporan-pembayaran-gjl-${selectedYear}.pdf`);
+      
+      toast.success('File PDF berhasil diunduh!', {
         description: `Laporan pembayaran tahun ${selectedYear} telah disimpan`,
         duration: 3000
       });
     } catch (error) {
-      console.error('Error exporting CSV:', error);
-      toast.error('Gagal mengunduh file CSV', {
+      console.error('Error exporting PDF:', error);
+      toast.error('Gagal mengunduh file PDF', {
         description: 'Terjadi kesalahan saat membuat file. Silakan coba lagi.',
         duration: 4000
       });
@@ -335,9 +448,9 @@ export default function PaymentReportPage() {
             </Select>
           </div>
           
-          <Button variant="outline" className="flex items-center space-x-2 w-full sm:w-auto" onClick={handleExportCSV}>
+          <Button variant="outline" className="flex items-center space-x-2 w-full sm:w-auto" onClick={handleExportPDF}>
             <Download className="h-4 w-4" />
-            <span className="hidden sm:inline">Export CSV</span>
+            <span className="hidden sm:inline">Export PDF</span>
             <span className="sm:hidden">Export</span>
           </Button>
         </div>
