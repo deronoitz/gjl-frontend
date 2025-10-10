@@ -70,8 +70,8 @@ export async function GET(request: NextRequest) {
           name
         )
       `)
-      .order('date', { ascending: false })
-      .order('created_at', { ascending: false });
+      .order('created_at', { ascending: false })
+      .order('date', { ascending: false });
 
     // Apply filters
     if (type) {

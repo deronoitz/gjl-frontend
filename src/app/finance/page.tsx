@@ -103,6 +103,7 @@ export default function FinancePage() {
   const {
     records,
     summary,
+    pagination,
     loading,
     error,
     fetchRecords,
@@ -146,23 +147,32 @@ export default function FinancePage() {
 
   const isAdmin = user?.role === 'admin';
 
-  // Fetch records when filters change
+  // Fetch records when filters or page change
   useEffect(() => {
     const filters: Record<string, string> = {};
     if (selectedMonth !== 'all') filters.month = selectedMonth;
     if (selectedYear !== 'all') filters.year = selectedYear;
     if (selectedType !== 'all') filters.type = selectedType;
     
+    // Add pagination parameters
+    filters.page = currentPage.toString();
+    filters.limit = ITEMS_PER_PAGE.toString();
+    
     fetchRecords(filters);
-    setCurrentPage(1); // Reset to first page when filters change
-  }, [selectedMonth, selectedYear, selectedType, fetchRecords]);
+  }, [selectedMonth, selectedYear, selectedType, currentPage, fetchRecords]);
 
-  // Calculate pagination data
-  const totalRecords = records.length;
-  const totalPages = Math.ceil(totalRecords / ITEMS_PER_PAGE);
-  const startIndex = (currentPage - 1) * ITEMS_PER_PAGE;
-  const endIndex = startIndex + ITEMS_PER_PAGE;
-  const currentRecords = records.slice(startIndex, endIndex);
+  // Reset to first page when filters change (separate effect to avoid infinite loop)
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [selectedMonth, selectedYear, selectedType]);
+
+  // Use server pagination data
+  const totalRecords = pagination.total;
+  const totalPages = pagination.total_pages;
+  const itemsPerPage = pagination.limit;
+  
+  // For display purposes - since server already sends paginated data, we show all records
+  const currentRecords = records;
 
   // Generate page numbers for pagination
   const generatePageNumbers = () => {
@@ -1298,7 +1308,7 @@ export default function FinancePage() {
                   
                   {/* Pagination info */}
                   <div className="text-sm text-muted-foreground mt-2 text-center">
-                    Menampilkan {Math.min(startIndex + 1, totalRecords)} - {Math.min(endIndex, totalRecords)} dari {totalRecords} transaksi
+                    Menampilkan {Math.min((currentPage - 1) * itemsPerPage + 1, totalRecords)} - {Math.min(currentPage * itemsPerPage, totalRecords)} dari {totalRecords} transaksi
                   </div>
                 </div>
               )}
