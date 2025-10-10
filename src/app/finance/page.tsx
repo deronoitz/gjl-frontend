@@ -96,6 +96,42 @@ const expenseCategories = [
   'Lain-lain'
 ];
 
+// Skeleton Row Component
+const SkeletonRow = () => (
+  <TableRow>
+    <TableCell>
+      <div className="h-4 w-12 bg-gray-200 rounded animate-pulse"></div>
+    </TableCell>
+    <TableCell>
+      <div className="h-6 w-16 bg-gray-200 rounded animate-pulse"></div>
+    </TableCell>
+    <TableCell>
+      <div className="h-4 w-20 bg-gray-200 rounded animate-pulse"></div>
+    </TableCell>
+    <TableCell>
+      <div className="space-y-1">
+        <div className="h-4 w-24 bg-gray-200 rounded animate-pulse"></div>
+        <div className="h-3 w-16 bg-gray-200 rounded animate-pulse"></div>
+      </div>
+    </TableCell>
+    <TableCell>
+      <div className="h-4 w-20 bg-gray-200 rounded animate-pulse"></div>
+    </TableCell>
+    <TableCell>
+      <div className="h-4 w-32 bg-gray-200 rounded animate-pulse"></div>
+    </TableCell>
+    <TableCell>
+      <div className="h-4 w-20 bg-gray-200 rounded animate-pulse"></div>
+    </TableCell>
+    <TableCell>
+      <div className="flex space-x-2">
+        <div className="h-8 w-8 bg-gray-200 rounded animate-pulse"></div>
+        <div className="h-8 w-8 bg-gray-200 rounded animate-pulse"></div>
+      </div>
+    </TableCell>
+  </TableRow>
+);
+
 export default function FinancePage() {
   const { user } = useAuth();
   
@@ -121,6 +157,7 @@ export default function FinancePage() {
   
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
+  const [isPaginationLoading, setIsPaginationLoading] = useState(false);
   const ITEMS_PER_PAGE = 10;
   
   // UI states
@@ -158,7 +195,9 @@ export default function FinancePage() {
     filters.page = currentPage.toString();
     filters.limit = ITEMS_PER_PAGE.toString();
     
-    fetchRecords(filters);
+    fetchRecords(filters).finally(() => {
+      setIsPaginationLoading(false);
+    });
   }, [selectedMonth, selectedYear, selectedType, currentPage, fetchRecords]);
 
   // Reset to first page when filters change (separate effect to avoid infinite loop)
@@ -1146,7 +1185,15 @@ export default function FinancePage() {
       {/* Table */}
       <Card>
         <CardHeader className="pb-4">
-          <CardTitle className="text-lg">Data Pembayaran</CardTitle>
+          <CardTitle className="text-lg flex items-center justify-between">
+            <span>Data Pembayaran</span>
+            {isPaginationLoading && (
+              <div className="flex items-center text-sm text-muted-foreground">
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                Memuat halaman...
+              </div>
+            )}
+          </CardTitle>
         </CardHeader>
         <CardContent>
           {!loading && records.length === 0 ? (
@@ -1171,8 +1218,14 @@ export default function FinancePage() {
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {currentRecords.map((record) => (
-                      <TableRow key={record.id}>
+                    {isPaginationLoading ? (
+                      // Show skeleton rows during pagination loading
+                      Array.from({ length: ITEMS_PER_PAGE }).map((_, index) => (
+                        <SkeletonRow key={`skeleton-${index}`} />
+                      ))
+                    ) : (
+                      currentRecords.map((record) => (
+                        <TableRow key={record.id}>
                         <TableCell className="font-medium">
                           {record.house_block || record.user?.house_number || '-'}
                         </TableCell>
@@ -1190,7 +1243,12 @@ export default function FinancePage() {
                         </TableCell>
                         <TableCell>{record.category}</TableCell>
                         <TableCell>
-                          {format(new Date(record.created_at), 'dd MMM yyyy HH:mm', { locale: id })}
+                          <div className="space-y-1">
+                            <div>{format(new Date(record.date), 'dd MMM yyyy', { locale: id })}</div>
+                            <div className="text-xs text-muted-foreground">
+                              {format(new Date(record.created_at), 'HH:mm', { locale: id })}
+                            </div>
+                          </div>
                         </TableCell>
                         <TableCell className={`font-semibold ${
                           record.type === 'income' ? 'text-green-600' : 'text-red-600'
@@ -1249,7 +1307,8 @@ export default function FinancePage() {
                           </div>
                         </TableCell>
                       </TableRow>
-                    ))}
+                      ))
+                    )}
                   </TableBody>
                 </Table>
               </div>
@@ -1265,6 +1324,7 @@ export default function FinancePage() {
                           onClick={(e) => {
                             e.preventDefault();
                             if (currentPage > 1) {
+                              setIsPaginationLoading(true);
                               setCurrentPage(currentPage - 1);
                             }
                           }}
@@ -1281,6 +1341,9 @@ export default function FinancePage() {
                               href="#"
                               onClick={(e) => {
                                 e.preventDefault();
+                                if (page !== currentPage) {
+                                  setIsPaginationLoading(true);
+                                }
                                 setCurrentPage(page as number);
                               }}
                               isActive={currentPage === page}
@@ -1297,6 +1360,7 @@ export default function FinancePage() {
                           onClick={(e) => {
                             e.preventDefault();
                             if (currentPage < totalPages) {
+                              setIsPaginationLoading(true);
                               setCurrentPage(currentPage + 1);
                             }
                           }}
@@ -1570,7 +1634,7 @@ export default function FinancePage() {
                       <div>
                         <Label className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Tanggal</Label>
                         <p className="mt-1 font-medium text-sm">
-                          {format(new Date(viewingTransaction.created_at), 'dd MMMM yyyy HH:mm', { locale: id })}
+                          {format(new Date(viewingTransaction.date), 'dd MMMM yyyy', { locale: id })}
                         </p>
                       </div>
                       
@@ -1744,7 +1808,7 @@ export default function FinancePage() {
                     <div>
                       <Label className="text-sm font-medium">Tanggal</Label>
                       <p className="mt-1 font-medium">
-                        {format(new Date(viewingTransaction.created_at), 'dd MMMM yyyy HH:mm', { locale: id })}
+                        {format(new Date(viewingTransaction.date), 'dd MMMM yyyy', { locale: id })}
                       </p>
                     </div>
                     <div>
